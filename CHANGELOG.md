@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.7.4] - 2026-12-01
+
+### Fixed
+
+- **Connected but deaf: no live messages and no notifications.** WhatsApp now delivers contacts' status updates to some accounts as a top-level `<status>` stanza instead of a `status@broadcast` message, and Baileys 7.0.0-rc14 registers no handler for it (Baileys issue #2858), so it was never acked. While those acks were outstanding the server held back live delivery: every message only arrived in the offline batch right after a reconnect (so no banners), and the stream was ended about 50 minutes after each connect with `Stream Errored (ack)`. `src/wa/client.ts` now acks every `<status>` stanza (`buildAckStanza`), logging each ack after it is sent. On the first run it cleared 84 pending statuses and live delivery resumed.
+
 ## [0.7.3] - 2026-12-01
 
 ### Fixed
@@ -495,6 +501,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Verification REPL with commands: chats, msgs, contacts, groups, send, stats, sql
 - Test harness (`test.ts`) for standalone Baileys protocol validation
 
+[0.7.4]: https://github.com/alkautsarf/whatsapp-tui-ts/releases/tag/v0.7.4
 [0.7.3]: https://github.com/alkautsarf/whatsapp-tui-ts/releases/tag/v0.7.3
 [0.7.2]: https://github.com/alkautsarf/whatsapp-tui-ts/releases/tag/v0.7.2
 [0.7.1]: https://github.com/alkautsarf/whatsapp-tui-ts/releases/tag/v0.7.1

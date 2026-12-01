@@ -5,6 +5,7 @@ import makeWASocket, {
   fetchLatestWaWebVersion,
   makeCacheableSignalKeyStore,
   Browsers,
+  buildAckStanza,
   type WASocket,
   type WAMessageKey,
   type WAMessageContent,
@@ -249,6 +250,26 @@ function initClientCore(options: ClientOptions): {
         // on terminal focus (see src/index.tsx focus→presence bridge).
         markOnlineOnConnect: false,
         getMessage: options.getMessage ?? (async () => undefined),
+      });
+
+      // Ack top-level <status> stanzas (Baileys issue #2858, unfixed upstream as
+      // of rc14; open PRs #2866 / #2883). WhatsApp now delivers contacts' status
+      // updates to some accounts as a bare <status> stanza instead of a
+      // status@broadcast <message>, and Baileys registers no handler for it, so
+      // it is never acked. Until it is, the server holds back live delivery
+      // (messages only ever arrive in the offline batch right after a
+      // reconnect, so no notifications) and ends the stream ~50 min later with
+      // "Stream Errored (ack)" (seen on Dec 1 2026: 11:50 open -> 12:40 drop).
+      // We do not decode statuses; acking them is all the server needs.
+      const ackSock = sock;
+      ackSock.ws.on("CB:status", async (node: any) => {
+        const id = node?.attrs?.id ?? "?";
+        try {
+          await ackSock.sendNode(buildAckStanza(node));
+          log("wa", `Acked <status> ${id} (${node?.attrs?.type ?? "?"})`);
+        } catch (e) {
+          warn("wa", `status ack failed for ${id}: ${(e as Error)?.message ?? e}`);
+        }
       });
 
       // Zombie-socket defense: after rapid 440/stream-replaced churn, the
