@@ -2,6 +2,7 @@ import makeWASocket, {
   DisconnectReason,
   useMultiFileAuthState,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   makeCacheableSignalKeyStore,
   Browsers,
   type WASocket,
@@ -37,7 +38,7 @@ export interface WaClient {
   sock: WASocket;
 }
 
-const FALLBACK_WA_VERSION: [number, number, number] = [2, 3000, 1035194821];
+const FALLBACK_WA_VERSION: [number, number, number] = [2, 3000, 1056670190];
 
 // Force reconnect if the socket is "open" but has received zero frames for this long.
 // WhatsApp sends WS-level pings every ~20s, so 90s of silence means the socket is dead.
@@ -76,17 +77,35 @@ function initClientCore(options: ClientOptions): {
   };
 
   async function fetchVersion(): Promise<[number, number, number]> {
-    try {
-      const result = await Promise.race([
-        fetchLatestBaileysVersion(),
-        new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 5000)),
-      ]);
-      log("wa", `WA Web version: ${result.version.join(".")} (latest: ${result.isLatest})`);
-      return result.version;
-    } catch {
-      warn("wa", `Version fetch failed/timeout, using fallback`);
-      return [...FALLBACK_WA_VERSION];
-    }
+    // Ask WhatsApp itself (web.whatsapp.com sw.js) and the Baileys repo constant in
+    // parallel under ONE 5s deadline. fetchLatestBaileysVersion() only reads a constant
+    // from the Baileys repo and still says isLatest: true when WhatsApp has rejected that
+    // build: on Dec 1 2026 that turned every connect into 405 Connection Failure (Baileys
+    // issue #2943). Neither lookup throws on failure (they return isLatest: false), so
+    // each result is checked, and the newest candidate wins, our own fallback included:
+    // a stale or cached sw.js can never pull us back below a build we know is accepted.
+    const ctrl = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<null>((res) => { timer = setTimeout(() => { ctrl.abort(); res(null); }, 5000); });
+    const settle = <T,>(p: Promise<T>) => Promise.race([p.catch(() => null), deadline]);
+    const errText = (e: unknown) => (e && typeof e === "object" && "message" in e ? String((e as any).message) : String(e ?? "unknown"));
+    const [live, repo] = await Promise.all([
+      settle(fetchLatestWaWebVersion({ signal: ctrl.signal })),
+      settle(fetchLatestBaileysVersion()),
+    ]);
+    clearTimeout(timer);
+
+    // Order matters on ties: the first source listed wins, so the live answer is preferred.
+    const candidates: Array<{ v: [number, number, number]; src: string }> = [];
+    if (live?.isLatest) candidates.push({ v: live.version as [number, number, number], src: "live from web.whatsapp.com" });
+    else warn("wa", `Live WA Web version lookup failed (${live ? errText((live as any).error) : "timeout"})`);
+    if (repo?.isLatest) candidates.push({ v: repo.version as [number, number, number], src: "Baileys repo constant" });
+    candidates.push({ v: [...FALLBACK_WA_VERSION], src: "built-in fallback" });
+
+    const cmp = (a: [number, number, number], b: [number, number, number]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+    const best = candidates.reduce((a, b) => (cmp(b.v, a.v) > 0 ? b : a));
+    log("wa", `WA Web version: ${best.v.join(".")} (${best.src})`);
+    return best.v;
   }
 
   async function start() {

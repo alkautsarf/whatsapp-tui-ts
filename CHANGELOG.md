@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.7.3] - 2026-12-01
+
+### Fixed
+
+- **Every connect failed with 405 Connection Failure from about 07:12 WIB on Dec 1 2026.** WhatsApp stopped accepting WA Web build 2.3000.1043857760, and `fetchLatestBaileysVersion()` keeps reporting that build as latest because it reads a constant from the Baileys repo instead of asking WhatsApp (Baileys issue #2943). `src/wa/client.ts` now asks web.whatsapp.com (`fetchLatestWaWebVersion`) and the Baileys constant in parallel under one 5 s deadline, checks each result instead of trusting `isLatest` blindly, and uses the newest of live, repo constant and a bumped built-in fallback (2.3000.1056670190), preferring the live answer on ties. The deadline timer is cleared and the live fetch aborted on timeout. The linked session survives: no re-pairing needed.
+
 ## [0.7.2] - 2026-11-09
 
 ### Fixed
@@ -489,6 +495,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Verification REPL with commands: chats, msgs, contacts, groups, send, stats, sql
 - Test harness (`test.ts`) for standalone Baileys protocol validation
 
+[0.7.3]: https://github.com/alkautsarf/whatsapp-tui-ts/releases/tag/v0.7.3
 [0.7.2]: https://github.com/alkautsarf/whatsapp-tui-ts/releases/tag/v0.7.2
 [0.7.1]: https://github.com/alkautsarf/whatsapp-tui-ts/releases/tag/v0.7.1
 [0.7.0]: https://github.com/alkautsarf/whatsapp-tui-ts/releases/tag/v0.7.0
